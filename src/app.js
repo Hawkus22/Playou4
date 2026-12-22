@@ -848,6 +848,13 @@ function dupFind() {
   dupGroups.forEach((g, gi) => {
     const div = document.createElement('div');
     div.className = 'dupgrp';
+    const head = document.createElement('label');
+    const use = document.createElement('input');
+    use.type = 'checkbox';
+    use.id = 'dupUse' + gi;
+    use.checked = !!g.strong; // groupes douteux : décochés, à vérifier
+    head.append(use, document.createTextNode(g.strong ? ' Même titre — traiter ce groupe' : ' Même durée et même taille, titres différents (à vérifier) — traiter ce groupe'));
+    div.append(head);
     g.forEach((v, i) => {
       const lab = document.createElement('label');
       const rb = document.createElement('input');
@@ -866,13 +873,14 @@ function dupFind() {
     box.append(div);
   });
   const extra = dupGroups.reduce((n, g) => n + g.length - 1, 0);
-  $('dupMsg').textContent = dupGroups.length ? `${dupGroups.length} groupe(s), ${extra} fichier(s) en trop possibles. Vérifie chaque groupe avant de nettoyer.` : 'Aucun doublon probable.';
+  $('dupMsg').textContent = dupGroups.length ? `${dupGroups.length} groupe(s), ${extra} fichier(s) en trop possibles. Les groupes « même titre » sont pré-cochés ; les autres sont à vérifier un par un.` : 'Aucun doublon probable.';
   $('dupClean').hidden = !dupGroups.length;
 }
 
 async function dupClean() {
   const items = [];
   dupGroups.forEach((g, gi) => {
+    if (!$('dupUse' + gi).checked) return;
     const keepId = (document.querySelector(`input[name="dup${gi}"]:checked`) || {}).value;
     const keep = g.find((v) => v.id === keepId) || g[0];
     for (const v of g) if (v !== keep) items.push({ path: v.path, keep: keep.path });

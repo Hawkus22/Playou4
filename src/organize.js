@@ -98,49 +98,47 @@
     return { moves, folders, already };
   }
 
-  /** Titre ramené à l'essentiel pour comparer (sans accents, ponctuation, numéros de série « (1) »). */
+  /** Titre ramené à l'essentiel pour comparer : sans « Auteur - », accents, ponctuation, « (1) », « partie 2 » conservé. */
   function normTitle(v) {
-    return fold(baseName(v.path).replace(/\.mp4$/i, '').replace(/\(\d+\)\s*$/, '')).replace(/[^a-z0-9]+/g, '');
+    let t = baseName(v.path).replace(/\.mp4$/i, '').replace(/\(\d+\)\s*$/, '');
+    t = t.replace(/^.{2,40}? - /, '');
+    return fold(t).replace(/[^a-z0-9]+/g, '');
   }
 
   /**
    * Doublons probables : fichiers de contenu différent (empreintes distinctes) qui ont l'air d'être la même vidéo.
-   * Deux vidéos sont liées si : même durée (± 1 s) et taille à 3 % près, OU même titre (≥ 8 caractères utiles) et durée
-   * compatible (± 2 s, ou inconnue). Retourne des groupes de ≥ 2 vidéos, la plus grosse en premier.
+   * Deux critères stricts, comparés deux à deux (pas de chaînage) :
+   *  - même titre (hors auteur, ≥ 10 caractères utiles) ET durée à ± 2 s ;
+   *  - même durée à ± 1 s ET taille à 0,05 % près ET (durée ≥ 60 s) — même fichier ré-enregistré / renommé.
+   * Retourne des groupes de ≥ 2 vidéos, la plus grosse en premier.
    */
   function similar(videos) {
     const list = videos.filter((v) => !v.offline);
+    const titles = list.map(normTitle);
     const parent = list.map((_, i) => i);
     const find = (i) => (parent[i] === i ? i : (parent[i] = find(parent[i])));
-    const titles = list.map(normTitle);
-    const order = list.map((_, i) => i).sort((a, b) => (list[a].duration || 0) - (list[b].duration || 0));
     const link = (a, b) => (parent[find(a)] = find(b));
-    // Durées voisines : balayage trié. Titres : table de hachage.
-    for (let x = 0; x < order.length; x++) {
-      const a = order[x];
-      const da = list[a].duration || 0;
-      if (!da) continue;
-      for (let y = x + 1; y < order.length; y++) {
-        const b = order[y];
-        if ((list[b].duration || 0) - da > 2) break;
-        const db = list[b].duration || 0;
-        const sa = list[a].size || 1;
-        const sb = list[b].size || 1;
-        if (Math.abs(db - da) <= 1 && Math.abs(sa - sb) / Math.max(sa, sb) <= 0.03) link(a, b);
-        else if (titles[a].length >= 8 && titles[a] === titles[b]) link(a, b);
-      }
-    }
+    const dur = (i) => list[i].duration || 0;
+    // Titres identiques
     const byTitle = new Map();
     list.forEach((v, i) => {
-      if (titles[i].length < 8) return;
+      if (titles[i].length < 10) return;
       if (!byTitle.has(titles[i])) byTitle.set(titles[i], []);
       byTitle.get(titles[i]).push(i);
     });
     for (const ids of byTitle.values()) {
-      for (let k = 1; k < ids.length; k++) {
-        const a = list[ids[0]].duration || 0;
-        const b = list[ids[k]].duration || 0;
-        if (!a || !b || Math.abs(a - b) <= 2) link(ids[0], ids[k]);
+      for (let k = 1; k < ids.length; k++) if (!dur(ids[0]) || !dur(ids[k]) || Math.abs(dur(ids[0]) - dur(ids[k])) <= 2) link(ids[0], ids[k]);
+    }
+    // Même durée et taille quasi identique
+    const order = list.map((_, i) => i).sort((a, b) => dur(a) - dur(b));
+    for (let x = 0; x < order.length; x++) {
+      const a = order[x];
+      if (dur(a) < 60) continue;
+      for (let y = x + 1; y < order.length && dur(order[y]) - dur(a) <= 1; y++) {
+        const b = order[y];
+        const sa = list[a].size || 1;
+        const sb = list[b].size || 1;
+        if (Math.abs(sa - sb) / Math.max(sa, sb) <= 0.0005) link(a, b);
       }
     }
     const groups = new Map();
@@ -148,11 +146,17 @@
       const r = find(i);
       if (!groups.has(r)) groups.set(r, []);
       groups.get(r).push(v);
+      v._nt = titles[i];
     });
+    // Groupe « sûr » : au moins deux fichiers ont le même titre. Sinon (même durée et taille seulement) : à vérifier.
     return [...groups.values()]
       .filter((g) => g.length > 1)
+      .map((g) => {
+        g.strong = new Set(g.map((v) => v._nt).filter((t) => t.length >= 10)).size < g.length;
+        return g;
+      })
       .map((g) => g.sort((a, b) => (b.size || 0) - (a.size || 0) || (b.duration || 0) - (a.duration || 0)))
-      .sort((a, b) => b.length - a.length || (b[0].size || 0) - (a[0].size || 0));
+      .sort((a, b) => (b.strong ? 1 : 0) - (a.strong ? 1 : 0) || b.length - a.length || (b[0].size || 0) - (a[0].size || 0));
   }
 
   return { plan, similar, safeName, MODES, MISC };
