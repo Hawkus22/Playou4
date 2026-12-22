@@ -784,6 +784,131 @@ async function cleanDuplicates() {
   await reload();
 }
 
+// ---- Onglet Ranger : dossiers de classement + doublons probables -----------------------------------
+
+let orgDest = '';
+let orgPlan = null;
+
+function orgScope() {
+  const sc = $('orgScope').value;
+  const list = sc === 'view' ? view : sc === 'checked' ? videos.filter((v) => checked.has(v.id)) : videos;
+  return list.filter((v) => !v.offline);
+}
+
+async function orgRefreshUndo() {
+  const n = await window.playou4.organizeUndoInfo();
+  $('orgUndo').hidden = !n;
+  $('orgUndo').textContent = `Annuler le dernier rangement (${n} vidéo(s))`;
+}
+
+function orgPreview() {
+  const list = orgScope();
+  orgPlan = Organize.plan(list, { mode: $('orgMode').value, dest: orgDest, destOf: $('orgWhere').value === 'source' ? (v) => (sourceOf(v.path) || { path: orgDest }).path : null, min: Number($('orgMin').value) || 2, shortMax: settings.smart.shortMax, longMin: settings.smart.longMin });
+  const ul = $('orgFolders');
+  ul.textContent = '';
+  for (const [name, n] of Object.entries(orgPlan.moves.reduce((a, m) => ((a[m.folder] = (a[m.folder] || 0) + 1), a), {})).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'fr'))) {
+    const li = document.createElement('li');
+    li.textContent = `${name} — ${n} vidéo(s)`;
+    ul.append(li);
+  }
+  $('orgMsg').textContent = orgPlan.moves.length
+    ? `${orgPlan.moves.length} vidéo(s) à déplacer dans ${Object.keys(orgPlan.folders).length} dossier(s) ${$('orgWhere').value === 'source' ? 'dans leurs dossiers sources' : 'sous ' + orgDest}` + (orgPlan.already ? ` ; ${orgPlan.already} déjà bien rangée(s).` : '.')
+    : list.length ? 'Tout est déjà rangé comme ça.' : 'Aucune vidéo concernée.';
+  $('orgRun').disabled = !orgPlan.moves.length;
+}
+
+async function orgRun() {
+  if (!orgPlan || !orgPlan.moves.length) return;
+  const n = orgPlan.moves.length;
+  if (!confirm(`Déplacer ${n} vidéo(s) dans ${Object.keys(orgPlan.folders).length} dossier(s) (${$('orgWhere').value === 'source' ? 'dans les dossiers sources' : orgDest}) ?\n\nLe rangement pourra être annulé.`)) return;
+  $('orgRun').disabled = true;
+  const r = await window.playou4.organizeRun(orgDest, orgPlan.moves.map((m) => ({ from: m.from, to: m.to })));
+  orgPlan = null;
+  $('orgFolders').textContent = '';
+  $('orgMsg').textContent = `${r.moved} vidéo(s) rangée(s).`;
+  if (r.failed.length) alert('Non déplacé :\n' + r.failed.join('\n'));
+  await reload();
+  orgRefreshUndo();
+}
+
+async function orgUndo() {
+  if (!confirm('Remettre les vidéos du dernier rangement à leur place d\'origine ?')) return;
+  const r = await window.playou4.organizeUndo();
+  $('orgMsg').textContent = `${r.restored} vidéo(s) remise(s) à leur place.`;
+  if (r.failed.length) alert('Non remis :\n' + r.failed.join('\n'));
+  await reload();
+  orgRefreshUndo();
+}
+
+let dupGroups = [];
+function dupFind() {
+  dupGroups = Organize.similar(videos);
+  const box = $('dupList');
+  box.textContent = '';
+  dupGroups.forEach((g, gi) => {
+    const div = document.createElement('div');
+    div.className = 'dupgrp';
+    g.forEach((v, i) => {
+      const lab = document.createElement('label');
+      const rb = document.createElement('input');
+      rb.type = 'radio';
+      rb.name = 'dup' + gi;
+      rb.value = v.id;
+      rb.checked = i === 0; // la plus grosse est gardée par défaut
+      const t = document.createElement('span');
+      t.textContent = v.path;
+      const sm = document.createElement('small');
+      sm.textContent = `${v.duration ? fmtDur(v.duration) + ' · ' : ''}${fmtSize(v.size)}${i === 0 ? ' · la plus grosse' : ''}`;
+      t.append(sm);
+      lab.append(rb, t);
+      div.append(lab);
+    });
+    box.append(div);
+  });
+  const extra = dupGroups.reduce((n, g) => n + g.length - 1, 0);
+  $('dupMsg').textContent = dupGroups.length ? `${dupGroups.length} groupe(s), ${extra} fichier(s) en trop possibles. Vérifie chaque groupe avant de nettoyer.` : 'Aucun doublon probable.';
+  $('dupClean').hidden = !dupGroups.length;
+}
+
+async function dupClean() {
+  const items = [];
+  dupGroups.forEach((g, gi) => {
+    const keepId = (document.querySelector(`input[name="dup${gi}"]:checked`) || {}).value;
+    const keep = g.find((v) => v.id === keepId) || g[0];
+    for (const v of g) if (v !== keep) items.push({ path: v.path, keep: keep.path });
+  });
+  if (!items.length) return;
+  if (!confirm(`Mettre ${items.length} fichier(s) à la Corbeille (les copies non cochées) ?`)) return;
+  const r = await window.playou4.trashCopies(items);
+  $('dupMsg').textContent = `${r.deleted} fichier(s) mis à la Corbeille.`;
+  if (r.failed.length) alert('Non supprimé :\n' + r.failed.join('\n'));
+  $('dupList').textContent = '';
+  $('dupClean').hidden = true;
+  await reload();
+}
+
+async function initOrganize() {
+  orgDest = await window.playou4.organizeDest();
+  $('orgDest').textContent = orgDest;
+  $('orgMode').append(...Object.entries(Organize.MODES).map(([k, m]) => new Option(m.label, k)));
+  const sync = () => { $('orgOne').hidden = $('orgWhere').value !== 'one'; $('orgMinRow').hidden = $('orgMode').value !== 'author'; orgPlan = null; $('orgRun').disabled = true; };
+  $('orgMode').onchange = sync;
+  $('orgScope').onchange = sync;
+  $('orgWhere').onchange = sync;
+  $('orgMin').onchange = sync;
+  sync();
+  $('orgPick').onclick = async () => {
+    const d = await window.playou4.organizePick(orgDest);
+    if (d) { orgDest = d; $('orgDest').textContent = d; sync(); }
+  };
+  $('orgPreview').onclick = orgPreview;
+  $('orgRun').onclick = orgRun;
+  $('orgUndo').onclick = orgUndo;
+  $('dupFind').onclick = dupFind;
+  $('dupClean').onclick = dupClean;
+  orgRefreshUndo();
+}
+
 async function init() {
   document.querySelectorAll('.tabs button').forEach((b) => (b.onclick = () => showTab(b.dataset.tab)));
 
@@ -1153,6 +1278,7 @@ async function init() {
   }
   await cleanDuplicates();
   await initLang();
+  await initOrganize();
   if (settings.smart.auto) runSmart(); // régénération au lancement
   // Retour sur la dernière vidéo lue, à la même position, en pause.
   try {

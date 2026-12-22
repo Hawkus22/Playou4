@@ -10,6 +10,7 @@ const Smart = require('./smart');
 const { readDuration } = require('./duration');
 const createLang = require('./lang');
 const Volumes = require('./volumes');
+const Organize = require('./organize');
 const { pathToFileURL } = require('url');
 
 const YOU4_DB = path.join(app.getPath('appData'), 'You4', 'you4.db');
@@ -23,7 +24,7 @@ let storePath = DEFAULT_STORE;
 let store;
 
 const DEFAULT_SETTINGS = { wheelSeconds: 10, countPercent: 80, excludeNames: '', langAuto: false, langModel: 'base', smart: { ...Smart.DEFAULTS } };
-const emptyStore = () => ({ folders: [], plays: {}, ratings: {}, playlists: {}, autoPlaylists: [], disabledFolders: [], exclusions: [], folderVol: {}, volumes: {}, catalog: {}, lang: {}, meta: {}, fpCache: {}, settings: { ...DEFAULT_SETTINGS } });
+const emptyStore = () => ({ folders: [], plays: {}, ratings: {}, playlists: {}, autoPlaylists: [], disabledFolders: [], exclusions: [], folderVol: {}, volumes: {}, catalog: {}, lang: {}, meta: {}, fpCache: {}, lastOrganize: [], settings: { ...DEFAULT_SETTINGS } });
 
 
 // Réglages du moteur de playlists intelligentes : types et bornes vérifiés.
@@ -715,6 +716,101 @@ ipcMain.handle('playlist:move', async (_e, paths) => {
   }
   saveStore();
   return { dest, moved, failed };
+});
+
+// ---- Rangement en dossiers ------------------------------------------------------------------
+ipcMain.handle('organize:defaultDest', () => app.getPath('downloads'));
+ipcMain.handle('organize:pickDest', async (_e, start) => {
+  const r = await dialog.showOpenDialog(win, { title: 'Dossier où créer les dossiers de rangement', defaultPath: start || app.getPath('downloads'), properties: ['openDirectory', 'createDirectory'] });
+  return r.canceled ? null : r.filePaths[0];
+});
+
+// Nom libre à destination : « titre.mp4 », puis « titre (2).mp4 »…
+function freeName(dst) {
+  if (!fs.existsSync(dst)) return dst;
+  const { dir, name, ext } = path.parse(dst);
+  for (let i = 2; ; i++) {
+    const c = path.join(dir, `${name} (${i})${ext}`);
+    if (!fs.existsSync(c)) return c;
+  }
+}
+
+// moves : [{ from, to }] calculés par l'interface (Organize.plan). Chaque source doit être une vidéo de la bibliothèque ;
+// chaque destination reste sous `dest`. Le dernier rangement est mémorisé pour pouvoir l'annuler.
+ipcMain.handle('organize:run', async (_e, dest, moves) => {
+  const roots = store.folders.map((f) => path.resolve(f).toLowerCase() + path.sep);
+  const base = path.resolve(dest).toLowerCase() + path.sep;
+  const list = (Array.isArray(moves) ? moves : []).filter((m) => m && typeof m.from === 'string' && typeof m.to === 'string');
+  let total = 0;
+  for (const m of list) {
+    try {
+      total += fs.statSync(m.from).size;
+    } catch {
+      /* signalé plus bas */
+    }
+  }
+  const done = [];
+  const failed = [];
+  let doneBytes = 0;
+  for (const [i, m] of list.entries()) {
+    const from = path.resolve(m.from);
+    const to = path.resolve(m.to);
+    const label = `Rangement ${i + 1}/${list.length} : ${path.basename(from)}`;
+    progress(label, doneBytes, total, true);
+    let size = 0;
+    let copied = 0;
+    try {
+      if (!/\.mp4$/i.test(from) || !roots.some((r) => from.toLowerCase().startsWith(r))) throw new Error('hors de la bibliothèque');
+      if (!(to.toLowerCase().startsWith(base) || roots.some((r) => to.toLowerCase().startsWith(r))) || !/\.mp4$/i.test(to)) throw new Error('destination invalide');
+      size = fs.statSync(from).size;
+      await fsp.mkdir(path.dirname(to), { recursive: true });
+      const final = freeName(to);
+      await moveFile(from, final, (n) => {
+        copied += n;
+        progress(label, doneBytes + copied, total);
+      });
+      delete store.fpCache[from];
+      done.push({ from, to: final });
+    } catch (e) {
+      failed.push(`${path.basename(from)} : ${e.message}`);
+    }
+    doneBytes += size;
+  }
+  progress('Rangement terminé', total, total, true);
+  if (done.length && done.some((m) => m.to.toLowerCase().startsWith(base)) && !store.folders.some((f) => base.startsWith(path.resolve(f).toLowerCase() + path.sep) || base === path.resolve(f).toLowerCase() + path.sep)) {
+    store.folders.push(dest);
+  }
+  if (done.length) store.lastOrganize = done;
+  saveStore();
+  return { moved: done.length, failed };
+});
+
+ipcMain.handle('organize:undoInfo', () => store.lastOrganize.length);
+ipcMain.handle('organize:undo', async () => {
+  const failed = [];
+  let restored = 0;
+  const dirs = new Set();
+  for (const m of [...store.lastOrganize].reverse()) {
+    try {
+      if (!fs.existsSync(m.to)) throw new Error('fichier introuvable (déplacé ou supprimé depuis)');
+      await fsp.mkdir(path.dirname(m.from), { recursive: true });
+      await moveFile(m.to, freeName(m.from), () => {});
+      dirs.add(path.dirname(m.to));
+      restored++;
+    } catch (e) {
+      failed.push(`${path.basename(m.to)} : ${e.message}`);
+    }
+  }
+  for (const d of dirs) {
+    try {
+      await fsp.rmdir(d); // seulement si vide
+    } catch {
+      /* dossier non vide : on le laisse */
+    }
+  }
+  store.lastOrganize = failed.length ? store.lastOrganize.filter((m) => fs.existsSync(m.to)) : [];
+  saveStore();
+  return { restored, failed };
 });
 
 // ---- Fichier de données (playlists, compteurs, dossiers) --------------------

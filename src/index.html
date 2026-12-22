@@ -11,6 +11,7 @@
   <nav class="tabs">
     <button data-tab="library" class="active">Bibliothèque</button>
     <button data-tab="playlists">Playlists</button>
+    <button data-tab="organize">Ranger</button>
     <button data-tab="settings">Réglages</button>
     <button data-tab="about">À propos</button>
   </nav>
@@ -130,6 +131,56 @@
       <ul id="plVideos" class="vlist"></ul>
     </div>
     <div id="plEmpty">Aucune playlist. Coche des vidéos dans la Bibliothèque puis « Enregistrer la playlist ».</div>
+  </section>
+
+  <section id="tab-organize">
+    <div class="pad">
+      <h3>Ranger dans des dossiers</h3>
+      <p class="dim">Crée des dossiers (un par auteur, langue, durée…) et y déplace les vidéos. Rien ne bouge avant ton clic sur « Ranger », et le dernier rangement peut être annulé. Les compteurs, niveaux et playlists sont conservés.</p>
+      <div class="setting">
+        <label for="orgWhere">Créer les dossiers</label>
+        <select id="orgWhere">
+          <option value="source">Sur chaque disque, dans son dossier source (rapide)</option>
+          <option value="one">Tous dans un seul dossier (déplace entre disques)</option>
+        </select>
+      </div>
+      <div id="orgOne">
+        <div id="orgDest" class="path"></div>
+        <div class="row"><button id="orgPick">Choisir un autre dossier…</button></div>
+      </div>
+      <div class="setting">
+        <label for="orgMode">Classer</label>
+        <select id="orgMode"></select>
+      </div>
+      <div class="setting" id="orgMinRow">
+        <label for="orgMin">Dossier d'auteur à partir de</label>
+        <span><input id="orgMin" type="number" min="1" max="100" value="2"> vidéo(s) (sinon « _Divers »)</span>
+      </div>
+      <div class="setting">
+        <label for="orgScope">Vidéos concernées</label>
+        <select id="orgScope">
+          <option value="all">Toute la bibliothèque</option>
+          <option value="view">Celles affichées dans la liste</option>
+          <option value="checked">Celles cochées</option>
+        </select>
+      </div>
+      <div class="row">
+        <button id="orgPreview">Aperçu</button>
+        <button id="orgRun" class="primary" disabled>Ranger</button>
+        <button id="orgUndo" hidden>Annuler le dernier rangement</button>
+      </div>
+      <div id="orgMsg" class="dim"></div>
+      <ul id="orgFolders" class="plain"></ul>
+
+      <h3>Doublons probables</h3>
+      <p class="dim">Les copies identiques sont déjà supprimées au lancement. Ici : des fichiers différents qui semblent être la même vidéo (même titre, ou même durée et taille proche). Coche celle à <b>garder</b> dans chaque groupe ; les autres iront à la Corbeille.</p>
+      <div class="row">
+        <button id="dupFind">Chercher</button>
+        <button id="dupClean" class="danger" hidden>Mettre les autres à la Corbeille</button>
+      </div>
+      <div id="dupMsg" class="dim"></div>
+      <div id="dupList"></div>
+    </div>
   </section>
 
   <section id="tab-settings">
@@ -254,6 +305,7 @@
 </div>
 <script src="smart.js"></script>
 <script src="dedupe.js"></script>
+<script src="organize.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

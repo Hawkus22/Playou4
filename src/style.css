@@ -177,3 +177,11 @@ video { flex:1; min-height:0; width:100%; background:#000; }
 .vlist li.lvl1 { background:#3a1a1f; }
 .vlist li.lvl1:hover { background:#4a2128; }
 .s .lv { font-weight:600; }
+
+/* Onglet Ranger */
+#tab-organize { overflow:auto; }
+#orgFolders { max-height:200px; overflow:auto; margin:8px 0; }
+.dupgrp { border:1px solid var(--line); border-radius:8px; padding:6px 10px; margin:8px 0; }
+.dupgrp label { display:flex; gap:8px; align-items:flex-start; padding:4px 0; cursor:pointer; word-break:break-all; font-size:12px; }
+.dupgrp label small { display:block; color:var(--dim); }
+#dupClean[hidden], #orgUndo[hidden] { display:none; }
