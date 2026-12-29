@@ -185,3 +185,4 @@ video { flex:1; min-height:0; width:100%; background:#000; }
 .dupgrp label { display:flex; gap:8px; align-items:flex-start; padding:4px 0; cursor:pointer; word-break:break-all; font-size:12px; }
 .dupgrp label small { display:block; color:var(--dim); }
 #dupClean[hidden], #orgUndo[hidden] { display:none; }
+#orgMinRow[hidden], #orgOne[hidden] { display:none; }

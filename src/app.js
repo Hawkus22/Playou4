@@ -820,21 +820,30 @@ function orgPreview() {
   $('orgMsg').textContent = orgPlan.moves.length
     ? `${orgPlan.moves.length} vidéo(s) à déplacer dans ${Object.keys(orgPlan.folders).length} dossier(s) ${$('orgWhere').value === 'source' ? 'dans leurs dossiers sources' : 'sous ' + orgDest}` + (orgPlan.already ? ` ; ${orgPlan.already} déjà bien rangée(s).` : '.')
     : list.length ? 'Tout est déjà rangé comme ça.' : 'Aucune vidéo concernée.';
-  $('orgRun').disabled = !orgPlan.moves.length;
 }
 
 async function orgRun() {
-  if (!orgPlan || !orgPlan.moves.length) return;
-  const n = orgPlan.moves.length;
-  if (!confirm(`Déplacer ${n} vidéo(s) dans ${Object.keys(orgPlan.folders).length} dossier(s) (${$('orgWhere').value === 'source' ? 'dans les dossiers sources' : orgDest}) ?\n\nLe rangement pourra être annulé.`)) return;
-  $('orgRun').disabled = true;
-  const r = await window.playou4.organizeRun(orgDest, orgPlan.moves.map((m) => ({ from: m.from, to: m.to })));
-  orgPlan = null;
-  $('orgFolders').textContent = '';
-  $('orgMsg').textContent = `${r.moved} vidéo(s) rangée(s).`;
-  if (r.failed.length) alert('Non déplacé :\n' + r.failed.join('\n'));
-  await reload();
-  orgRefreshUndo();
+  try {
+    orgPreview(); // toujours recalculé : le bouton marche sans passer par « Aperçu »
+    if (!orgPlan || !orgPlan.moves.length) return; // le message d'orgPreview explique pourquoi
+    const n = orgPlan.moves.length;
+    const nf = Object.keys(orgPlan.folders).length;
+    if (!confirm(`Déplacer ${n} vidéo(s) dans ${nf} dossier(s) (${$('orgWhere').value === 'source' ? 'dans les dossiers sources' : orgDest}) ?\n\nLe rangement pourra être annulé.`)) return;
+    $('orgRun').disabled = true;
+    $('orgMsg').textContent = 'Rangement en cours…';
+    const r = await window.playou4.organizeRun(orgDest, orgPlan.moves.map((m) => ({ from: m.from, to: m.to })));
+    orgPlan = null;
+    $('orgFolders').textContent = '';
+    $('orgMsg').textContent = `${r.moved} vidéo(s) rangée(s)` + (r.failed.length ? `, ${r.failed.length} échec(s).` : '.');
+    if (r.failed.length) alert('Non déplacé :\n' + r.failed.slice(0, 30).join('\n') + (r.failed.length > 30 ? `\n… et ${r.failed.length - 30} autre(s)` : ''));
+    await reload();
+    orgRefreshUndo();
+  } catch (e) {
+    $('orgMsg').textContent = 'Erreur : ' + (e && e.message ? e.message : e);
+    alert('Le rangement a échoué : ' + (e && e.message ? e.message : e));
+  } finally {
+    $('orgRun').disabled = false;
+  }
 }
 
 async function orgUndo() {
@@ -905,7 +914,7 @@ async function initOrganize() {
   orgDest = await window.playou4.organizeDest();
   $('orgDest').textContent = orgDest;
   $('orgMode').append(...Object.entries(Organize.MODES).map(([k, m]) => new Option(m.label, k)));
-  const sync = () => { $('orgOne').hidden = $('orgWhere').value !== 'one'; $('orgMinRow').hidden = $('orgMode').value !== 'author'; orgPlan = null; $('orgRun').disabled = true; };
+  const sync = () => { $('orgOne').hidden = $('orgWhere').value !== 'one'; $('orgMinRow').hidden = $('orgMode').value !== 'author'; orgPlan = null; };
   $('orgMode').onchange = sync;
   $('orgScope').onchange = sync;
   $('orgWhere').onchange = sync;
