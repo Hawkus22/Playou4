@@ -112,6 +112,7 @@ function refresh() {
   const dur = $('durFilter').value;
   const hideOff = true; // vidéos indisponibles (disque débranché) : masquées de la liste, pas grisées
   const lg = $('langFilter').value;
+  const sz = $('sizeFilter').value;
   const lvf = $('levelFilter').value;
   const sm = settings.smart || { shortMax: 5, longMin: 20 };
   view = videos
@@ -124,6 +125,11 @@ function refresh() {
       if (lg === 'und' && v.lang !== 'und') return false;
       if (lg === 'none' && v.lang) return false;
       if (!levelMatch(v, lvf)) return false;
+      if (sz) {
+        const mo = (v.size || 0) / 1048576;
+        const band = mo >= 1024 ? 'xxl' : mo >= 500 ? 'xl' : mo >= 200 ? 'l' : mo >= 50 ? 'm' : 's';
+        if (band !== sz) return false;
+      }
       if (dur) {
         const m = v.duration / 60;
         if (!v.duration) return false;
@@ -921,7 +927,7 @@ async function init() {
   document.querySelectorAll('.tabs button').forEach((b) => (b.onclick = () => showTab(b.dataset.tab)));
 
   $('q').addEventListener('input', refresh);
-  ['author', 'sort', 'onlyChecked', 'onlyToday', 'plFilter', 'durFilter', 'langFilter', 'levelFilter'].forEach((id) => $(id).addEventListener('change', refresh));
+  ['author', 'sort', 'onlyChecked', 'onlyToday', 'plFilter', 'durFilter', 'sizeFilter', 'langFilter', 'levelFilter'].forEach((id) => $(id).addEventListener('change', refresh));
   $('listRefresh').onclick = refresh;
 
   // ---- Menu de sélection (filtres, tri, playlists) : masqué, il s'affiche au survol ; 📌 le garde ouvert ----
